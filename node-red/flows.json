@@ -1,0 +1,540 @@
+[
+    {
+        "id": "tab_gateway",
+        "type": "tab",
+        "label": "Smart Checkout Gateway",
+        "disabled": false,
+        "info": "Gateway tầng Network: chuyển tiếp 2 chiều giữa ESP32 (smartcheckout/#) và Backend (gateway/#), kiểm tra định dạng gói tin, thống kê lưu lượng và hiển thị dashboard tại /ui."
+    },
+    {
+        "id": "broker_hivemq",
+        "type": "mqtt-broker",
+        "name": "HiveMQ public",
+        "broker": "broker.hivemq.com",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "15",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "gateway/esp32-checkout-01/status",
+        "closeQos": "1",
+        "closeRetain": "true",
+        "closePayload": "offline",
+        "closeMsg": {},
+        "willTopic": "gateway/esp32-checkout-01/status",
+        "willQos": "1",
+        "willRetain": "true",
+        "willPayload": "offline",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "ui_tab_gw",
+        "type": "ui_tab",
+        "name": "Smart Checkout Gateway",
+        "icon": "dashboard",
+        "order": 1,
+        "disabled": false,
+        "hidden": false
+    },
+    {
+        "id": "ui_grp_dev",
+        "type": "ui_group",
+        "name": "Quầy thanh toán",
+        "tab": "ui_tab_gw",
+        "order": 1,
+        "disp": true,
+        "width": "6",
+        "collapse": false,
+        "className": ""
+    },
+    {
+        "id": "ui_grp_traffic",
+        "type": "ui_group",
+        "name": "Lưu lượng qua gateway",
+        "tab": "ui_tab_gw",
+        "order": 2,
+        "disp": true,
+        "width": "6",
+        "collapse": false,
+        "className": ""
+    },
+    {
+        "id": "ui_grp_log",
+        "type": "ui_group",
+        "name": "15 gói tin gần nhất",
+        "tab": "ui_tab_gw",
+        "order": 3,
+        "disp": true,
+        "width": "12",
+        "collapse": false,
+        "className": ""
+    },
+    {
+        "id": "cmt_up",
+        "type": "comment",
+        "z": "tab_gateway",
+        "name": "UPLINK  ESP32 → Backend   (smartcheckout/# → gateway/#)",
+        "info": "",
+        "x": 260,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "in_status",
+        "type": "mqtt in",
+        "z": "tab_gateway",
+        "name": "ESP32 status",
+        "topic": "smartcheckout/+/status",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker_hivemq",
+        "nl": false,
+        "rap": false,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 100,
+        "wires": [
+            [
+                "fn_up"
+            ]
+        ]
+    },
+    {
+        "id": "in_tele",
+        "type": "mqtt in",
+        "z": "tab_gateway",
+        "name": "ESP32 telemetry",
+        "topic": "smartcheckout/+/telemetry",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker_hivemq",
+        "nl": false,
+        "rap": false,
+        "rh": 0,
+        "inputs": 0,
+        "x": 140,
+        "y": 140,
+        "wires": [
+            [
+                "fn_up"
+            ]
+        ]
+    },
+    {
+        "id": "in_event",
+        "type": "mqtt in",
+        "z": "tab_gateway",
+        "name": "ESP32 event",
+        "topic": "smartcheckout/+/event",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker_hivemq",
+        "nl": false,
+        "rap": false,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 180,
+        "wires": [
+            [
+                "fn_up"
+            ]
+        ]
+    },
+    {
+        "id": "fn_up",
+        "type": "function",
+        "z": "tab_gateway",
+        "name": "Kiểm tra + đổi topic ↑",
+        "func": "// UPLINK: ESP32 -> Backend\n// smartcheckout/<deviceId>/{status|telemetry|event}  ->  gateway/<deviceId>/...\n// Gateway KIỂM TRA gói tin trước khi chuyển: deviceId hợp lệ, status đúng giá trị,\n// telemetry/event phải là JSON object, event phải có trường \"event\". Gói sai bị loại.\nconst [, dev, kind] = msg.topic.split(\"/\");\nconst stats = flow.get(\"stats\") || { up: 0, down: 0, dropped: 0 };\n\nfunction drop(why) {\n    stats.dropped++;\n    flow.set(\"stats\", stats);\n    node.warn(\"Loại gói uplink \" + msg.topic + \": \" + why);\n    return [null, { dir: \"drop\", topic: msg.topic, why, payload: String(msg.payload).slice(0, 200) }];\n}\n\nif (!/^[A-Za-z0-9_-]{1,40}$/.test(dev || \"\")) return drop(\"deviceId không hợp lệ\");\n\nlet data = null;\nif (kind === \"status\") {\n    if (msg.payload !== \"online\" && msg.payload !== \"offline\") return drop(\"status phải là online/offline\");\n} else {\n    try { data = JSON.parse(msg.payload); } catch (e) { return drop(\"JSON sai định dạng\"); }\n    if (typeof data !== \"object\" || data === null || Array.isArray(data)) return drop(\"payload không phải JSON object\");\n    if (kind === \"event\" && typeof data.event !== \"string\") return drop(\"event thiếu trường 'event'\");\n}\n\nstats.up++;\nflow.set(\"stats\", stats);\n\n// status + telemetry giữ retain để backend khởi động sau vẫn nhận được trạng thái mới nhất\nconst fwd = { topic: \"gateway/\" + dev + \"/\" + kind, payload: msg.payload, qos: 1, retain: kind !== \"event\" };\nreturn [fwd, { dir: \"up\", dev, kind, topic: msg.topic, data, payload: msg.payload }];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 140,
+        "wires": [
+            [
+                "out_backend"
+            ],
+            [
+                "fn_mon"
+            ]
+        ]
+    },
+    {
+        "id": "out_backend",
+        "type": "mqtt out",
+        "z": "tab_gateway",
+        "name": "→ Backend (gateway/…)",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker_hivemq",
+        "x": 680,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "cmt_down",
+        "type": "comment",
+        "z": "tab_gateway",
+        "name": "DOWNLINK  Backend → ESP32   (gateway/# → smartcheckout/#)",
+        "info": "",
+        "x": 270,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "in_cmd",
+        "type": "mqtt in",
+        "z": "tab_gateway",
+        "name": "Backend command",
+        "topic": "gateway/+/command",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker_hivemq",
+        "nl": false,
+        "rap": false,
+        "rh": 0,
+        "inputs": 0,
+        "x": 140,
+        "y": 300,
+        "wires": [
+            [
+                "fn_down"
+            ]
+        ]
+    },
+    {
+        "id": "in_ack",
+        "type": "mqtt in",
+        "z": "tab_gateway",
+        "name": "Backend ack",
+        "topic": "gateway/+/ack",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker_hivemq",
+        "nl": false,
+        "rap": false,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 340,
+        "wires": [
+            [
+                "fn_down"
+            ]
+        ]
+    },
+    {
+        "id": "in_lookup",
+        "type": "mqtt in",
+        "z": "tab_gateway",
+        "name": "Backend lookup",
+        "topic": "gateway/+/lookup",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker_hivemq",
+        "nl": false,
+        "rap": false,
+        "rh": 0,
+        "inputs": 0,
+        "x": 140,
+        "y": 380,
+        "wires": [
+            [
+                "fn_down"
+            ]
+        ]
+    },
+    {
+        "id": "fn_down",
+        "type": "function",
+        "z": "tab_gateway",
+        "name": "Kiểm tra + đổi topic ↓",
+        "func": "// DOWNLINK: Backend -> ESP32\n// gateway/<deviceId>/{command|ack|lookup}  ->  smartcheckout/<deviceId>/...\nconst [, dev, kind] = msg.topic.split(\"/\");\nconst stats = flow.get(\"stats\") || { up: 0, down: 0, dropped: 0 };\n\nfunction drop(why) {\n    stats.dropped++;\n    flow.set(\"stats\", stats);\n    node.warn(\"Loại gói downlink \" + msg.topic + \": \" + why);\n    return [null, { dir: \"drop\", topic: msg.topic, why, payload: String(msg.payload).slice(0, 200) }];\n}\n\nif (!/^[A-Za-z0-9_-]{1,40}$/.test(dev || \"\")) return drop(\"deviceId không hợp lệ\");\nlet data;\ntry { data = JSON.parse(msg.payload); } catch (e) { return drop(\"JSON sai định dạng\"); }\nif (typeof data !== \"object\" || data === null) return drop(\"payload không phải JSON object\");\n\nstats.down++;\nflow.set(\"stats\", stats);\n\nconst fwd = { topic: \"smartcheckout/\" + dev + \"/\" + kind, payload: msg.payload, qos: 1, retain: false };\nreturn [fwd, { dir: \"down\", dev, kind, topic: msg.topic, data, payload: msg.payload }];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 340,
+        "wires": [
+            [
+                "out_device"
+            ],
+            [
+                "fn_mon"
+            ]
+        ]
+    },
+    {
+        "id": "out_device",
+        "type": "mqtt out",
+        "z": "tab_gateway",
+        "name": "→ ESP32 (smartcheckout/…)",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker_hivemq",
+        "x": 690,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "cmt_mon",
+        "type": "comment",
+        "z": "tab_gateway",
+        "name": "GIÁM SÁT  dashboard http://localhost:1880/ui",
+        "info": "",
+        "x": 230,
+        "y": 440,
+        "wires": []
+    },
+    {
+        "id": "fn_mon",
+        "type": "function",
+        "z": "tab_gateway",
+        "name": "Cập nhật dashboard",
+        "func": "// Cập nhật dashboard: trạng thái quầy, giỏ hàng, sự kiện cuối, nhật ký 15 gói gần nhất\nlet log = flow.get(\"log\") || [];\nconst time = new Date().toLocaleTimeString(\"vi-VN\", { hour12: false });\nconst arrow = msg.dir === \"up\" ? \"↑\" : msg.dir === \"down\" ? \"↓\" : \"✖\";\nlog.unshift({\n    time, dir: arrow, topic: msg.topic,\n    text: (msg.why ? \"[\" + msg.why + \"] \" : \"\") + String(msg.payload).slice(0, 140),\n});\nlog = log.slice(0, 15);\nflow.set(\"log\", log);\n\nconst outs = [null, null, null, { payload: log }];\nconst d = msg.data || {};\nif (msg.dir === \"up\" && msg.kind === \"status\") {\n    outs[0] = { payload: (msg.payload === \"online\" ? \"🟢 online\" : \"🔴 offline\") + \" (\" + msg.dev + \")\" };\n}\nif (msg.dir === \"up\" && msg.kind === \"telemetry\") {\n    outs[1] = { payload: (d.cartCount || 0) + \" món – \" + Number(d.total || 0).toLocaleString(\"vi-VN\") + \" đ\" +\n        (d.discount ? \" (giảm \" + Number(d.discount).toLocaleString(\"vi-VN\") + \")\" : \"\") };\n}\nif (msg.dir === \"up\" && msg.kind === \"event\") {\n    outs[2] = { payload: \"↑ \" + d.event + (d.uid ? \" \" + d.uid : \"\") + (d.cmd ? \" \" + d.cmd : \"\") };\n}\nif (msg.dir === \"down\") {\n    outs[2] = { payload: \"↓ \" + msg.kind + (d.cmd ? \" \" + d.cmd : \"\") + (d.kind ? \" \" + d.kind : \"\") + (d.error ? \" \" + d.error : \"\") };\n}\nif (msg.dir === \"drop\") {\n    outs[2] = { payload: \"✖ loại gói: \" + msg.why };\n}\nreturn outs;",
+        "outputs": 4,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 680,
+        "y": 500,
+        "wires": [
+            [
+                "txt_status"
+            ],
+            [
+                "txt_cart"
+            ],
+            [
+                "txt_last"
+            ],
+            [
+                "tpl_log"
+            ]
+        ]
+    },
+    {
+        "id": "txt_status",
+        "type": "ui_text",
+        "z": "tab_gateway",
+        "group": "ui_grp_dev",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Thiết bị",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 920,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "txt_cart",
+        "type": "ui_text",
+        "z": "tab_gateway",
+        "group": "ui_grp_dev",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Giỏ hàng",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 920,
+        "y": 500,
+        "wires": []
+    },
+    {
+        "id": "txt_last",
+        "type": "ui_text",
+        "z": "tab_gateway",
+        "group": "ui_grp_dev",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Gói cuối",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 920,
+        "y": 540,
+        "wires": []
+    },
+    {
+        "id": "tpl_log",
+        "type": "ui_template",
+        "z": "tab_gateway",
+        "group": "ui_grp_log",
+        "name": "Nhật ký gói tin",
+        "order": 1,
+        "width": "12",
+        "height": "8",
+        "format": "<table style=\"width:100%;font-family:monospace;font-size:12px;border-collapse:collapse\">\n  <tr ng-repeat=\"r in msg.payload\" style=\"border-bottom:1px solid #eee\">\n    <td style=\"width:70px\">{{r.time}}</td>\n    <td style=\"width:16px\">{{r.dir}}</td>\n    <td style=\"width:250px\">{{r.topic}}</td>\n    <td style=\"word-break:break-all\">{{r.text}}</td>\n  </tr>\n</table>",
+        "storeOutMessages": true,
+        "fwdInMessages": false,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 930,
+        "y": 580,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "inj_rate",
+        "type": "inject",
+        "z": "tab_gateway",
+        "name": "mỗi 5 giây",
+        "props": [],
+        "repeat": "5",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "",
+        "x": 170,
+        "y": 640,
+        "wires": [
+            [
+                "fn_rate"
+            ]
+        ]
+    },
+    {
+        "id": "fn_rate",
+        "type": "function",
+        "z": "tab_gateway",
+        "name": "Tính lưu lượng",
+        "func": "// Mỗi 5 giây: số gói chuyển qua gateway trong 5 giây vừa rồi (biểu đồ) + tổng cộng\nconst s = flow.get(\"stats\") || { up: 0, down: 0, dropped: 0 };\nconst prev = context.get(\"prev\") || { up: s.up, down: s.down };\ncontext.set(\"prev\", { up: s.up, down: s.down });\nreturn [\n    [{ topic: \"Uplink ↑\", payload: s.up - prev.up }, { topic: \"Downlink ↓\", payload: s.down - prev.down }],\n    { payload: \"↑ \" + s.up + \"   ↓ \" + s.down + \"   ✖ \" + s.dropped },\n];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 640,
+        "wires": [
+            [
+                "chart_rate"
+            ],
+            [
+                "txt_total"
+            ]
+        ]
+    },
+    {
+        "id": "chart_rate",
+        "type": "ui_chart",
+        "z": "tab_gateway",
+        "name": "",
+        "group": "ui_grp_traffic",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "label": "Số gói / 5 giây",
+        "chartType": "line",
+        "legend": "true",
+        "xformat": "HH:mm:ss",
+        "interpolate": "linear",
+        "nodata": "Chưa có dữ liệu",
+        "dot": false,
+        "ymin": "0",
+        "ymax": "",
+        "removeOlder": "5",
+        "removeOlderPoints": "",
+        "removeOlderUnit": "60",
+        "cutout": 0,
+        "useOneColor": false,
+        "useUTC": false,
+        "colors": [
+            "#1f77b4",
+            "#ff7f0e",
+            "#2ca02c",
+            "#d62728",
+            "#9467bd",
+            "#8c564b",
+            "#e377c2",
+            "#7f7f7f",
+            "#bcbd22"
+        ],
+        "outputs": 1,
+        "useDifferentColor": false,
+        "className": "",
+        "x": 650,
+        "y": 620,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "txt_total",
+        "type": "ui_text",
+        "z": "tab_gateway",
+        "group": "ui_grp_traffic",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Tổng (↑ lên / ↓ xuống / ✖ loại)",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 680,
+        "y": 660,
+        "wires": []
+    }
+]

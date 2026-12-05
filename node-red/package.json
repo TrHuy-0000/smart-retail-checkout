@@ -1,0 +1,13 @@
+{
+  "name": "smart-checkout-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Node-RED gateway: ESP32 (smartcheckout/#) <-> Backend (gateway/#) + dashboard theo dõi",
+  "scripts": {
+    "start": "node-red -u ."
+  },
+  "dependencies": {
+    "node-red": "^5.0.7",
+    "node-red-dashboard": "~3.6.6"
+  }
+}

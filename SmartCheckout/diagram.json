@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "author": "Phạm Trường Huy",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "board-mfrc522",
+      "id": "rfid1",
+      "top": -20,
+      "left": 330,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-ili9341",
+      "id": "tft1",
+      "top": -420,
+      "left": 150,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_green",
+      "top": -100,
+      "left": -140,
+      "attrs": {
+        "color": "green"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_red",
+      "top": -100,
+      "left": -90,
+      "attrs": {
+        "color": "red"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "bz1",
+      "top": -110,
+      "left": -20,
+      "attrs": {
+        "volume": "0.1"
+      }
+    },
+    {
+      "type": "wokwi-pir-motion-sensor",
+      "id": "pir1",
+      "top": 61.6,
+      "left": -199.38,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn1",
+      "top": 180,
+      "left": -200,
+      "attrs": {
+        "color": "green"
+      }
+    }
+  ],
+  "connections": [
+    ["esp:TX", "$serialMonitor:RX", "", []],
+    ["esp:RX", "$serialMonitor:TX", "", []],
+    ["esp:5", "rfid1:SDA", "green", []],
+    ["esp:18", "rfid1:SCK", "yellow", []],
+    ["esp:23", "rfid1:MOSI", "blue", []],
+    ["esp:19", "rfid1:MISO", "orange", []],
+    ["esp:4", "rfid1:RST", "purple", []],
+    ["esp:3V3", "rfid1:3.3V", "red", []],
+    ["esp:GND.1", "rfid1:GND", "black", []],
+    ["esp:18", "tft1:SCK", "yellow", []],
+    ["esp:23", "tft1:MOSI", "blue", []],
+    ["esp:15", "tft1:CS", "green", []],
+    ["esp:2", "tft1:D/C", "purple", []],
+    ["esp:5V", "tft1:VCC", "red", ["v15", "h125"]],
+    ["esp:GND.3", "tft1:GND", "black", []],
+    ["esp:25", "led_green:A", "green", []],
+    ["esp:GND.2", "led_green:C", "black", []],
+    ["esp:26", "led_red:A", "red", []],
+    ["esp:GND.2", "led_red:C", "black", []],
+    ["esp:27", "bz1:1", "purple", []],
+    ["esp:GND.2", "bz1:2", "black", []],
+    ["esp:32", "pir1:OUT", "orange", []],
+    ["esp:3V3", "pir1:VCC", "red", []],
+    ["esp:GND.2", "pir1:GND", "black", []],
+    ["esp:33", "btn1:1.l", "blue", []],
+    ["esp:GND.2", "btn1:2.l", "black", []]
+  ],
+  "dependencies": {}
+}

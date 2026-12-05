@@ -1,0 +1,10 @@
+2026-12-04T01:48:26.705Z SUB smartcheckout/e2e-eee35f/command, smartcheckout/e2e-eee35f/ack, smartcheckout/e2e-eee35f/lookup 
+2026-12-04T01:48:26.706Z TX  smartcheckout/e2e-eee35f/status online
+2026-12-04T01:48:26.706Z TX  smartcheckout/e2e-eee35f/telemetry {"deviceId":"e2e-eee35f","cartCount":0,"subtotal":0,"discount":0,"total":0,"items":[]}
+2026-12-04T01:48:31.378Z RX  smartcheckout/e2e-eee35f/command {"cmd":"clear"}
+2026-12-04T01:48:31.380Z TX  smartcheckout/e2e-eee35f/telemetry {"deviceId":"e2e-eee35f","cartCount":0,"subtotal":0,"discount":0,"total":0,"items":[]}
+2026-12-04T01:48:31.385Z TX  smartcheckout/e2e-eee35f/event {"event":"cmd_result","cmd":"clear","ok":true}
+2026-12-04T01:48:33.608Z RX  smartcheckout/e2e-eee35f/command {"cmd":"unlock"}
+2026-12-04T01:48:33.610Z TX  smartcheckout/e2e-eee35f/event {"event":"lock","locked":false,"by":"remote"}
+2026-12-04T01:48:33.611Z TX  smartcheckout/e2e-eee35f/event {"event":"cmd_result","cmd":"unlock","ok":true}
+2026-12-04T01:48:35.412Z TX  smartcheckout/e2e-eee35f/event {"event":"presence","present":true,"ts":1796348915412}

@@ -1,0 +1,188 @@
+proname,def
+checkout_order_v2,"CREATE OR REPLACE FUNCTION public.checkout_order_v2(p_checkout_id text, p_order_code text, p_device_id text, p_uids text[], p_voucher_uid text DEFAULT NULL::text, p_mark_sold boolean DEFAULT true)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_uids     text[];
+  v_expected int;
+  v_found    int;
+  v_subtotal bigint;
+  v_discount bigint := 0;
+  v_card     public.special_cards%rowtype;
+  v_order_id integer;
+  v_old      public.orders%rowtype;
+begin
+  -- Đã xử lý checkout_id này rồi -> trả lại đơn cũ, không tạo trùng
+  select * into v_old from public.orders where checkout_id = p_checkout_id;
+  if found then
+    return jsonb_build_object('ok', true, 'duplicate', true, 'orderCode', v_old.order_code,
+      'items', v_old.total_items, 'subtotal', coalesce(v_old.subtotal, v_old.total_amount),
+      'discount', v_old.discount, 'total', v_old.total_amount);
+  end if;
+
+  select coalesce(array_agg(distinct upper(u)), '{}') into v_uids from unnest(p_uids) as u;
+  v_expected := coalesce(array_length(v_uids, 1), 0);
+  if v_expected = 0 then
+    return jsonb_build_object('ok', false, 'error', 'EMPTY_CART');
+  end if;
+
+  -- khóa theo thứ tự cố định để tránh deadlock
+  perform 1 from public.inventory where uid = any(v_uids) order by uid for update;
+
+  select count(*) into v_found from public.inventory where uid = any(v_uids);
+  if v_found <> v_expected then
+    return jsonb_build_object('ok', false, 'error', 'UNKNOWN_UID');
+  end if;
+
+  select count(*), coalesce(sum(p.price), 0)
+    into v_found, v_subtotal
+    from public.inventory i
+    join public.products p on p.sku = i.sku
+   where i.uid = any(v_uids) and i.status = 'IN_STOCK' and p.active;
+  if v_found <> v_expected then
+    return jsonb_build_object('ok', false, 'error', 'NOT_IN_STOCK');
+  end if;
+
+  if p_voucher_uid is not null and p_voucher_uid <> '' then
+    select * into v_card from public.special_cards
+     where uid = upper(p_voucher_uid) and kind = 'VOUCHER' for update;
+    if not found or not v_card.active
+       or (v_card.expires_at is not null and v_card.expires_at < now())
+       or (v_card.max_uses is not null and v_card.used_count >= v_card.max_uses) then
+      return jsonb_build_object('ok', false, 'error', 'VOUCHER_INVALID');
+    end if;
+    v_discount := least(v_subtotal,
+                        v_card.discount_fixed + (v_subtotal * v_card.discount_percent / 100));
+  end if;
+
+  begin
+    insert into public.orders
+      (order_code, device_id, total_amount, total_items, checkout_id, subtotal, discount, voucher_uid)
+    values
+      (p_order_code, p_device_id, v_subtotal - v_discount, v_expected, p_checkout_id,
+       v_subtotal, v_discount, nullif(upper(p_voucher_uid), ''))
+    returning id into v_order_id;
+  exception when unique_violation then
+    select * into v_old from public.orders where checkout_id = p_checkout_id;
+    if found then
+      return jsonb_build_object('ok', true, 'duplicate', true, 'orderCode', v_old.order_code,
+        'items', v_old.total_items, 'subtotal', coalesce(v_old.subtotal, v_old.total_amount),
+        'discount', v_old.discount, 'total', v_old.total_amount);
+    end if;
+    raise;
+  end;
+
+  insert into public.order_items (order_id, uid, sku, product_name, unit_price)
+  select v_order_id, i.uid, i.sku, p.name, p.price
+    from public.inventory i join public.products p on p.sku = i.sku
+   where i.uid = any(v_uids);
+
+  if p_mark_sold then
+    update public.inventory set status = 'SOLD', is_in_cart = false where uid = any(v_uids);
+    if v_card.uid is not null then
+      update public.special_cards set used_count = used_count + 1 where uid = v_card.uid;
+    end if;
+  end if;
+
+  return jsonb_build_object('ok', true, 'duplicate', false, 'orderCode', p_order_code,
+    'items', v_expected, 'subtotal', v_subtotal, 'discount', v_discount,
+    'total', v_subtotal - v_discount);
+end $function$
+"
+lookup_uid,"CREATE OR REPLACE FUNCTION public.lookup_uid(p_uid text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_card public.special_cards%rowtype;
+  v_inv  record;
+begin
+  p_uid := upper(trim(p_uid));
+
+  select * into v_card from public.special_cards where uid = p_uid;
+  if found then
+    if not v_card.active or (v_card.expires_at is not null and v_card.expires_at < now()) then
+      return jsonb_build_object('ok', false, 'error', 'CARD_INACTIVE');
+    end if;
+    if v_card.kind = 'VOUCHER'
+       and v_card.max_uses is not null and v_card.used_count >= v_card.max_uses then
+      return jsonb_build_object('ok', false, 'error', 'VOUCHER_INVALID');
+    end if;
+    return jsonb_build_object('ok', true, 'kind', v_card.kind, 'label', v_card.label,
+                              'fixed', v_card.discount_fixed, 'percent', v_card.discount_percent);
+  end if;
+
+  select i.uid, i.sku, i.status, p.name, p.price, p.active
+    into v_inv
+    from public.inventory i
+    join public.products p on p.sku = i.sku
+   where i.uid = p_uid;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'UNKNOWN_UID');
+  end if;
+  if not v_inv.active or v_inv.status <> 'IN_STOCK' then
+    return jsonb_build_object('ok', false, 'error', 'NOT_IN_STOCK');
+  end if;
+
+  return jsonb_build_object('ok', true, 'kind', 'PRODUCT',
+                            'sku', v_inv.sku, 'name', v_inv.name, 'price', v_inv.price);
+end $function$
+"
+refund_order,"CREATE OR REPLACE FUNCTION public.refund_order(p_order_code text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_order public.orders%rowtype;
+begin
+  select * into v_order from public.orders where order_code = p_order_code for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'NOT_FOUND');
+  end if;
+  if v_order.status = 'REFUNDED' then
+    return jsonb_build_object('ok', false, 'error', 'ALREADY_REFUNDED');
+  end if;
+
+  update public.inventory set status = 'IN_STOCK', is_in_cart = false
+   where uid in (select uid from public.order_items where order_id = v_order.id);
+  update public.orders set status = 'REFUNDED', refunded_at = now() where id = v_order.id;
+
+  return jsonb_build_object('ok', true, 'orderCode', p_order_code);
+end $function$
+"
+sales_summary,"CREATE OR REPLACE FUNCTION public.sales_summary(p_days integer DEFAULT 7)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select jsonb_build_object(
+    'daily', coalesce((
+      select jsonb_agg(d order by d.day) from (
+        select (created_at at time zone 'Asia/Ho_Chi_Minh')::date as day,
+               count(*) as orders, sum(total_amount) as revenue, sum(total_items) as items
+          from public.orders
+         where status = 'PAID' and created_at >= now() - make_interval(days => p_days)
+         group by 1) d), '[]'::jsonb),
+    'top', coalesce((
+      select jsonb_agg(t) from (
+        select oi.sku, max(oi.product_name) as name, count(*) as qty, sum(oi.unit_price) as revenue
+          from public.order_items oi join public.orders o on o.id = oi.order_id
+         where o.status = 'PAID' and o.created_at >= now() - make_interval(days => p_days)
+         group by oi.sku order by qty desc limit 5) t), '[]'::jsonb),
+    'totals', (
+      select jsonb_build_object('orders', count(*),
+                                'revenue', coalesce(sum(total_amount), 0),
+                                'items', coalesce(sum(total_items), 0))
+        from public.orders
+       where status = 'PAID' and created_at >= now() - make_interval(days => p_days))
+  );
+$function$
+"

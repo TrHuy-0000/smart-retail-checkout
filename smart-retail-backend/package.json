@@ -1,0 +1,23 @@
+{
+  "name": "smart-retail-backend",
+  "version": "1.0.0",
+  "description": "Smart Retail Checkout – Middleware (MQTT + REST + Automation)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js",
+    "simulate": "node tools/fake-device.js"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.118.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.3",
+    "helmet": "^8.3.0",
+    "mqtt": "^5.16.1"
+  }
+}

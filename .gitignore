@@ -1,0 +1,26 @@
+# Bí mật – KHÔNG BAO GIỜ commit
+.env
+.env.*
+!.env.example
+
+# Thư viện / build
+node_modules/
+.next/
+.pio/
+out/
+build/
+*.tsbuildinfo
+
+# Dữ liệu chạy máy
+logs/
+smart-retail-backend/automation-config.json
+node-red/.config.*.json
+node-red/*.backup
+node-red/.flows*.backup
+node-red/lib/
+node-red/context/
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db
+desktop.ini
