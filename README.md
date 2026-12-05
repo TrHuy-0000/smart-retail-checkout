@@ -73,4 +73,4 @@ npm run dev               # http://localhost:3000, đăng nhập bằng ADMIN_TO
 - Phân quyền 2 vai trò: **admin** (toàn quyền) và **staff** (xem + điều khiển quầy, không sửa dữ liệu).
 
 ## Tác giả
-Võ Anh Kiệt & Phạm Trường Huy
+Võ Anh Kiệt & Phạm Trường Huy & Trương Long Vũ
